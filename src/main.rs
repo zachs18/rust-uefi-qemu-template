@@ -1,6 +1,5 @@
 #![no_main]
 #![no_std]
-#![feature(abi_efiapi)]
 
 extern crate alloc;
 
@@ -10,12 +9,15 @@ use log::{info, warn};
 use uefi::{
     prelude::*,
     proto::console::gop::{GraphicsOutput, PixelFormat},
-    table::boot::{OpenProtocolAttributes, OpenProtocolParams},
+    boot::{OpenProtocolAttributes, OpenProtocolParams},
 };
 
+#[global_allocator]
+static ALLOCATOR: uefi::allocator::Allocator = uefi::allocator::Allocator;
+
 #[entry]
-fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
-    real_main(image_handle, system_table) // rust-analyzer proc-macro shenanigans
+fn main() -> Status {
+    real_main() // rust-analyzer proc-macro shenanigans
 }
 
 unsafe fn write_fb(color: u32, ptr: *mut u32, stride: usize, height: usize) -> Option<()> {
@@ -40,23 +42,19 @@ unsafe fn copy_fb(src: *const u32, dst: *mut u32, stride: usize, height: usize) 
     Some(())
 }
 
-fn real_main(_image_handle: Handle, mut system_table: SystemTable<Boot>) -> Status {
-    uefi_services::init(&mut system_table).unwrap();
+fn real_main() -> Status {
+    uefi::helpers::init().unwrap();
     let x = alloc::vec![0u8; 102400];
     info!("Hello world!");
 
-    let gop_handle = system_table
-        .boot_services()
-        .get_handle_for_protocol::<GraphicsOutput>()
+    let gop_handle = uefi::boot::get_handle_for_protocol::<GraphicsOutput>()
         .expect("uefi graphics protocol not supported");
 
     let mut gop = unsafe {
-        system_table
-            .boot_services()
-            .open_protocol::<GraphicsOutput>(
+        uefi::boot::open_protocol::<GraphicsOutput>(
                 OpenProtocolParams {
                     handle: gop_handle,
-                    agent: _image_handle,
+                    agent: uefi::boot::image_handle(),
                     controller: None,
                 },
                 OpenProtocolAttributes::GetProtocol,
@@ -115,7 +113,7 @@ fn real_main(_image_handle: Handle, mut system_table: SystemTable<Boot>) -> Stat
             unsafe {
                 copy_fb(back_buffer.as_ptr(), ptr, stride, height);
             }
-            system_table.boot_services().stall(100_000);
+            uefi::boot::stall(100_000);
         }
 
         #[cfg(any())]
